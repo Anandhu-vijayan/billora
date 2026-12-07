@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const manifestPath = path.join(here, "fixtures.json");
-const baseUrl = (process.env.BILLORA_TEST_BASE_URL || "http://localhost:3001").replace(/\\/+$/, "");
+const baseUrl = (process.env.BILLORA_TEST_BASE_URL || "http://localhost:3001").replace(/\/+$/, "");
 const token = process.env.BILLORA_TEST_TOKEN;
 const workerToken = process.env.BILLORA_WORKER_TOKEN;
 

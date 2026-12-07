@@ -1,0 +1,95 @@
+{
+  "createdAt": "2026-12-04T15:15:58.401Z",
+  "baseUrl": "http://localhost:3001",
+  "correlationId": "54e60042-d522-4a50-963f-db34fe3e69f3",
+  "uploads": [
+    {
+      "fixture": "10_INV-2026-11-205_09_Nov_2026.png",
+      "invoiceId": "057b921c-18f8-461d-a336-fd3a361eca50",
+      "jobId": "6f027360-119a-4c91-a502-75dd76899f39"
+    },
+    {
+      "fixture": "02_INV-2026-10-102_12_Oct_2026.png",
+      "invoiceId": "bbf5dda4-c8dc-4b60-a4e1-3c4365b55e68",
+      "jobId": "6d10e0fc-1434-420c-91ec-01367f74c982"
+    },
+    {
+      "fixture": "06_INV-2026-11-201_01_Nov_2026.png",
+      "invoiceId": "5cddd320-2025-4ab5-a7a8-d4aa4fe98cee",
+      "jobId": "acbf2eb4-cb50-4022-8ab8-54efc530fd98"
+    },
+    {
+      "fixture": "07_INV-2026-11-202_03_Nov_2026.png",
+      "invoiceId": "0a8aa201-86cb-4620-a08a-0a5872294100",
+      "jobId": "ac6102cc-8e70-47dd-8c61-82107e65368e"
+    },
+    {
+      "fixture": "08_INV-2026-11-203_05_Nov_2026.png",
+      "invoiceId": "e42be037-1648-4fa0-8a92-c9bfb9583878",
+      "jobId": "c7ec544f-357f-462d-8da0-a3df22b1bb42"
+    }
+  ],
+  "status": {
+    "ok": true,
+    "total": 5,
+    "pending": 0,
+    "processing": 0,
+    "failed": 0,
+    "reviewRequired": 5,
+    "completed": 5,
+    "invoices": [
+      {
+        "invoiceId": "bbf5dda4-c8dc-4b60-a4e1-3c4365b55e68",
+        "invoiceStatus": "needs_review",
+        "jobId": "6d10e0fc-1434-420c-91ec-01367f74c982",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "batchId": "9ab183af-8daa-43d2-bf48-a5f9049345af"
+      },
+      {
+        "invoiceId": "e42be037-1648-4fa0-8a92-c9bfb9583878",
+        "invoiceStatus": "needs_review",
+        "jobId": "c7ec544f-357f-462d-8da0-a3df22b1bb42",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "batchId": "453b5010-809b-4c2f-89f6-523cb138335f"
+      },
+      {
+        "invoiceId": "057b921c-18f8-461d-a336-fd3a361eca50",
+        "invoiceStatus": "needs_review",
+        "jobId": "6f027360-119a-4c91-a502-75dd76899f39",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "batchId": "453b5010-809b-4c2f-89f6-523cb138335f"
+      },
+      {
+        "invoiceId": "5cddd320-2025-4ab5-a7a8-d4aa4fe98cee",
+        "invoiceStatus": "needs_review",
+        "jobId": "acbf2eb4-cb50-4022-8ab8-54efc530fd98",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "batchId": "453b5010-809b-4c2f-89f6-523cb138335f"
+      },
+      {
+        "invoiceId": "0a8aa201-86cb-4620-a08a-0a5872294100",
+        "invoiceStatus": "needs_review",
+        "jobId": "ac6102cc-8e70-47dd-8c61-82107e65368e",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "batchId": "453b5010-809b-4c2f-89f6-523cb138335f"
+      }
+    ],
+    "workbooks": []
+  },
+  "note": "Invoices requiring review have NOT been approved. Open the app as a signed-in workspace member, review them normally, then use the downloadPath values below to download each ready workbook."
+}
