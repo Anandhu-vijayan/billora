@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { decryptExtractedPayload } from '@/lib/encryption'
+import { resolveFileKeyConfig } from '@/lib/encryption/files'
 import { getSupabaseAdmin } from '@/lib/supabase/server'
 import { safeTokenEqual } from '@/lib/whatsapp/verify'
 
@@ -7,6 +9,16 @@ export const runtime = 'nodejs'
 export const maxDuration = 15
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+type InvoiceRow = { id: string; status: string; batch_id: string | null }
+type JobRow = {
+  id: string; invoice_id: string | null; job_type: string; status: string;
+  attempts: number; safe_error_code: string | null;
+}
+type ExtractedRecordRow = {
+  invoice_id: string; review_status: string; confidence_source: string;
+  encrypted_payload: unknown;
+}
 
 function fail(status: number, code: string) {
   return NextResponse.json({ ok: false, error: { code } }, {
@@ -22,11 +34,24 @@ function authorized(req: Request): boolean {
   return expected.length >= 32 && safeTokenEqual(supplied, expected)
 }
 
+function reasonCodesFromPayload(payload: unknown): string[] | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null
+  const reasons = (payload as Record<string, unknown>)._reviewReasons
+  if (!Array.isArray(reasons)) return null
+
+  return [...new Set(reasons
+    .filter((reason): reason is string => typeof reason === 'string')
+    .map((reason) => reason.split(':', 1)[0].trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''))
+    .filter(Boolean))].slice(0, 8)
+}
+
 /**
  * Test-only, workspace-scoped status/manifest endpoint.
  * Accepts invoice IDs returned by the upload route; batchId is deliberately not
  * used as a database key because it is only a client-side correlation value.
- * No invoice payloads, storage paths, URLs, or decrypted financial data leave DB.
+ * Only sanitized review reason codes and extraction source leave the encrypted
+ * payload; invoice values and storage paths remain private.
  */
 export async function POST(req: Request) {
   if (process.env.BILLORA_TESTING_ENABLED !== 'true') return fail(404, 'NOT_FOUND')
@@ -57,7 +82,7 @@ export async function POST(req: Request) {
       db.from('invoices').select('id,status,batch_id').eq('workspace_id', workspaceId).in('id', ids),
       db.from('processing_jobs').select('id,invoice_id,job_type,status,attempts,safe_error_code')
         .eq('workspace_id', workspaceId).in('invoice_id', ids),
-      db.from('extracted_records').select('invoice_id,review_status')
+      db.from('extracted_records').select('invoice_id,review_status,confidence_source,encrypted_payload')
         .eq('workspace_id', workspaceId).in('invoice_id', ids),
     ])
 
@@ -70,11 +95,19 @@ export async function POST(req: Request) {
       return fail(503, 'TEST_STATUS_QUERY_FAILED')
     }
 
-    const invoices = invoiceResult.data ?? []
+    const invoices = (invoiceResult.data ?? []) as InvoiceRow[]
     if (invoices.length !== ids.length) return fail(404, 'TEST_INVOICE_NOT_FOUND')
 
-    const jobs = jobResult.data ?? []
-    const records = recordResult.data ?? []
+    const jobs = (jobResult.data ?? []) as JobRow[]
+    const records = (recordResult.data ?? []) as ExtractedRecordRow[]
+    let masterKeyHex: string | null = null
+    if (records.length > 0) {
+      try {
+        masterKeyHex = resolveFileKeyConfig().masterKeyHex
+      } catch {
+        console.warn('[TestStatus] review diagnostics unavailable', { code: 'ENCRYPTION_KEY_UNAVAILABLE' })
+      }
+    }
     const batchIds = [...new Set(invoices.map((invoice) => invoice.batch_id).filter(
       (id): id is string => typeof id === 'string' && UUID_RE.test(id),
     ))]
@@ -107,6 +140,39 @@ export async function POST(req: Request) {
     const invoiceStatus = invoices.map((invoice) => {
       const job = jobByInvoice.get(invoice.id)
       const record = recordByInvoice.get(invoice.id)
+      let reasonCodes: string[] = []
+      let diagnosticError: string | null = null
+      if (record) {
+        if (!masterKeyHex) {
+          diagnosticError = 'ENCRYPTION_KEY_UNAVAILABLE'
+        } else if (!record.encrypted_payload) {
+          diagnosticError = 'ENCRYPTED_PAYLOAD_MISSING'
+        } else {
+          try {
+            const encryptedPayload = Buffer.isBuffer(record.encrypted_payload)
+              ? record.encrypted_payload
+              : typeof record.encrypted_payload === 'string'
+                ? Buffer.from(record.encrypted_payload.replace(/^\\x/i, ''), 'hex')
+                : null
+            if (!encryptedPayload) throw new Error('ENCRYPTED_PAYLOAD_ENCODING_INVALID')
+            const payload = JSON.parse(decryptExtractedPayload(encryptedPayload, masterKeyHex)) as unknown
+            const storedReasonCodes = reasonCodesFromPayload(payload)
+            if (!storedReasonCodes) {
+              diagnosticError = 'REVIEW_REASONS_NOT_STORED'
+            } else {
+              reasonCodes = storedReasonCodes
+              if (record.review_status === 'needs_review' && reasonCodes.length === 0) {
+                diagnosticError = 'REVIEW_REASON_CODES_EMPTY'
+              }
+            }
+          } catch (error) {
+            diagnosticError = 'ENCRYPTED_PAYLOAD_UNREADABLE'
+            console.warn('[TestStatus] review diagnostics unavailable', {
+              kind: error instanceof Error ? error.name : 'unknown',
+            })
+          }
+        }
+      }
       return {
         invoiceId: invoice.id,
         invoiceStatus: invoice.status,
@@ -115,6 +181,9 @@ export async function POST(req: Request) {
         attempts: job?.attempts ?? null,
         errorCode: job?.safe_error_code ?? null,
         reviewStatus: record?.review_status ?? null,
+        confidenceSource: record?.confidence_source ?? null,
+        reasonCodes,
+        diagnosticError,
         batchId: invoice.batch_id,
       }
     })

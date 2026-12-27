@@ -1,0 +1,127 @@
+{
+  "createdAt": "2026-12-14T14:50:02.006Z",
+  "baseUrl": "http://localhost:3001",
+  "correlationId": "940e5e83-23e4-4569-8586-ee83fb6404c4",
+  "uploads": [
+    {
+      "fixture": "10_INV-2026-11-205_09_Nov_2026.png",
+      "invoiceId": "0980c56c-79d2-4de1-a398-e9ed0ac6b410",
+      "jobId": "81c57c14-0fc7-43d1-bed6-d76a46dca750"
+    },
+    {
+      "fixture": "02_INV-2026-10-102_12_Oct_2026.png",
+      "invoiceId": "89162168-511c-4d48-b0da-1f42570eeaa6",
+      "jobId": "1fd18bc4-7f67-495d-83b0-89fdd3fb2fce"
+    },
+    {
+      "fixture": "06_INV-2026-11-201_01_Nov_2026.png",
+      "invoiceId": "46dda9c0-b296-4552-83af-d0af9c47db6d",
+      "jobId": "14f89463-1c03-4c47-a085-d58d3173b6be"
+    },
+    {
+      "fixture": "07_INV-2026-11-202_03_Nov_2026.png",
+      "invoiceId": "64a22095-5b75-47e6-a88e-7ecf6f8ab24e",
+      "jobId": "7a7a9d20-57f4-4372-b72c-a816c01b0bf1"
+    },
+    {
+      "fixture": "08_INV-2026-11-203_05_Nov_2026.png",
+      "invoiceId": "14d6de67-6150-476e-9eb3-36ed1fa3f98d",
+      "jobId": "b252ca3c-98b1-4b58-9382-d012428f80a1"
+    }
+  ],
+  "status": {
+    "ok": true,
+    "total": 5,
+    "pending": 0,
+    "processing": 0,
+    "failed": 0,
+    "reviewRequired": 5,
+    "completed": 5,
+    "invoices": [
+      {
+        "invoiceId": "89162168-511c-4d48-b0da-1f42570eeaa6",
+        "invoiceStatus": "needs_review",
+        "jobId": "1fd18bc4-7f67-495d-83b0-89fdd3fb2fce",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "confidenceSource": "local",
+        "reasonCodes": [
+          "non-finite-amount",
+          "low-confidence"
+        ],
+        "diagnosticError": null,
+        "batchId": "48717747-db6f-4d65-b40a-173b72487dc7"
+      },
+      {
+        "invoiceId": "46dda9c0-b296-4552-83af-d0af9c47db6d",
+        "invoiceStatus": "needs_review",
+        "jobId": "14f89463-1c03-4c47-a085-d58d3173b6be",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "confidenceSource": "local",
+        "reasonCodes": [
+          "non-finite-amount",
+          "low-confidence"
+        ],
+        "diagnosticError": null,
+        "batchId": "9057a5c1-d630-4570-9d60-3002070c0b1f"
+      },
+      {
+        "invoiceId": "0980c56c-79d2-4de1-a398-e9ed0ac6b410",
+        "invoiceStatus": "needs_review",
+        "jobId": "81c57c14-0fc7-43d1-bed6-d76a46dca750",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "confidenceSource": "local",
+        "reasonCodes": [
+          "vendor-name-missing",
+          "non-finite-amount",
+          "low-confidence"
+        ],
+        "diagnosticError": null,
+        "batchId": "9057a5c1-d630-4570-9d60-3002070c0b1f"
+      },
+      {
+        "invoiceId": "14d6de67-6150-476e-9eb3-36ed1fa3f98d",
+        "invoiceStatus": "needs_review",
+        "jobId": "b252ca3c-98b1-4b58-9382-d012428f80a1",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "confidenceSource": "local",
+        "reasonCodes": [
+          "vendor-name-missing",
+          "non-finite-amount",
+          "low-confidence"
+        ],
+        "diagnosticError": null,
+        "batchId": "9057a5c1-d630-4570-9d60-3002070c0b1f"
+      },
+      {
+        "invoiceId": "64a22095-5b75-47e6-a88e-7ecf6f8ab24e",
+        "invoiceStatus": "needs_review",
+        "jobId": "7a7a9d20-57f4-4372-b72c-a816c01b0bf1",
+        "jobStatus": "completed",
+        "attempts": 1,
+        "errorCode": null,
+        "reviewStatus": "needs_review",
+        "confidenceSource": "local",
+        "reasonCodes": [
+          "non-finite-amount",
+          "low-confidence"
+        ],
+        "diagnosticError": null,
+        "batchId": "9057a5c1-d630-4570-9d60-3002070c0b1f"
+      }
+    ],
+    "workbooks": []
+  },
+  "note": "Invoices requiring review have NOT been approved. Open the app as a signed-in workspace member, review them normally, then use the downloadPath values below to download each ready workbook."
+}

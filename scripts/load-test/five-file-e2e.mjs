@@ -8,22 +8,32 @@ const manifestPath = path.join(here, "fixtures.json");
 const baseUrl = (process.env.BILLORA_TEST_BASE_URL || "http://localhost:3001").replace(/\/+$/, "");
 const token = process.env.BILLORA_TEST_TOKEN;
 const workerToken = process.env.BILLORA_WORKER_TOKEN;
+const statusOnly = process.argv[2] === "--status-only";
+const statusOnlyIds = statusOnly ? process.argv.slice(3) : [];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let fixtures = [];
 
 if (!token || token.length < 32) {
   throw new Error("Set BILLORA_TEST_TOKEN (at least 32 characters) before running this test.");
 }
-if (!workerToken) {
+if (!statusOnly && !workerToken) {
   throw new Error("Set BILLORA_WORKER_TOKEN to the same secret as WORKER_SECRET. The test must be able to trigger the real worker.");
 }
-if (!fs.existsSync(manifestPath)) throw new Error("fixtures.json is missing.");
+if (statusOnly) {
+  if (statusOnlyIds.length < 1 || statusOnlyIds.length > 20 || statusOnlyIds.some((id) => !UUID_RE.test(id))) {
+    throw new Error("Usage: node five-file-e2e.mjs --status-only <invoice-id> [invoice-id ...] (1-20 UUIDs)");
+  }
+} else {
+  if (!fs.existsSync(manifestPath)) throw new Error("fixtures.json is missing.");
 
-const fixtures = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\\uFEFF/, ""));
-if (!Array.isArray(fixtures) || fixtures.length !== 5) {
-  throw new Error(`Expected exactly 5 fixtures; found ${fixtures?.length ?? 0}.`);
-}
-for (const fixture of fixtures) {
-  if (!fixture.FullName || !fs.existsSync(fixture.FullName)) {
-    throw new Error(`Fixture missing: ${fixture.FullName || fixture.Name}`);
+  fixtures = JSON.parse(fs.readFileSync(manifestPath, "utf8").replace(/^\\uFEFF/, ""));
+  if (!Array.isArray(fixtures) || fixtures.length !== 5) {
+    throw new Error(`Expected exactly 5 fixtures; found ${fixtures?.length ?? 0}.`);
+  }
+  for (const fixture of fixtures) {
+    if (!fixture.FullName || !fs.existsSync(fixture.FullName)) {
+      throw new Error(`Fixture missing: ${fixture.FullName || fixture.Name}`);
+    }
   }
 }
 
@@ -89,6 +99,23 @@ async function readStatus(invoiceIds) {
 }
 
 async function main() {
+  if (statusOnly) {
+    const status = await readStatus(statusOnlyIds);
+    if (status.total !== statusOnlyIds.length || !Array.isArray(status.invoices)) {
+      throw new Error(`Expected status for ${statusOnlyIds.length} invoice IDs; received ${status.total ?? "unknown"}.`);
+    }
+    console.log("REVIEW DIAGNOSTICS", JSON.stringify(status.invoices.map((row) => ({
+      invoiceId: row.invoiceId,
+      invoiceStatus: row.invoiceStatus,
+      jobStatus: row.jobStatus,
+      reviewStatus: row.reviewStatus,
+      confidenceSource: row.confidenceSource,
+      reasonCodes: row.reasonCodes,
+      diagnosticError: row.diagnosticError,
+    }))));
+    return;
+  }
+
   console.log("Billora five-invoice end-to-end staging test");
   console.log(`Base URL: ${baseUrl}`);
   console.log(`Correlation ID: ${correlationId}`);
@@ -118,6 +145,9 @@ async function main() {
         invoiceStatus: row.invoiceStatus,
         jobStatus: row.jobStatus,
         reviewStatus: row.reviewStatus,
+        confidenceSource: row.confidenceSource,
+        reasonCodes: row.reasonCodes,
+        diagnosticError: row.diagnosticError,
         errorCode: row.errorCode,
       })),
     }));
