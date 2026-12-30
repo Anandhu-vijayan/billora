@@ -32,6 +32,7 @@ import {
   REGISTER_CATEGORY_ORDER,
   expectedTaxBreakdownRowCount,
   type RegisterInvoiceInput,
+  type RegisterReviewInvoiceInput,
   type RegisterSliceCell,
   type TallyImportRowInput,
 } from '@/lib/excel/generator'
@@ -381,8 +382,8 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
 
   const { masterKeyHex, pathKeyHex } = resolveFileKeyConfig()
   const { data: records, error: recErr } = await db
-    .from('extracted_records').select('invoice_id,encrypted_payload,review_status,updated_at')
-    .eq('workspace_id', workspaceId).eq('review_status', 'approved').in('invoice_id', invoiceIds)
+    .from('extracted_records').select('invoice_id,encrypted_payload,review_status,confidence_source,updated_at')
+    .eq('workspace_id', workspaceId).in('review_status', ['approved', 'needs_review']).in('invoice_id', invoiceIds)
   if (recErr) throw new Error(`RECORDS_READ_ERROR: ${recErr.message}`)
 
   // §6 capture the EXACT approved source fingerprint BEFORE the (potentially slow)
@@ -394,29 +395,31 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   // round-trip) using ONLY base-schema columns, so the concurrency re-check works even
   // before the additive metadata migration is applied. No invoice number, no amount,
   // no row content is ever encoded.
-  const recList = (records ?? []) as Array<{ invoice_id: string; updated_at?: string | null }>
+  const recList = (records ?? []) as Array<{ invoice_id: string; updated_at?: string | null; review_status?: string }>
   const sourceRevision = createHash('sha256')
     .update(recList.map((r) => `${r.invoice_id}\u0000${r.updated_at ?? ''}`).sort().join('\n')).digest('hex')
 
   const rows: Array<LedgerRow & { _classification?: { accountingCategory?: unknown; itcEligibility?: unknown } }> = []
+  const reviewRows: Array<{
+    row: LedgerRow & { _reviewReasons?: unknown; _classification?: { accountingCategory?: unknown; itcEligibility?: unknown } }
+    reasons: string[]
+    confidenceSource: string | null
+  }> = []
   // §content-fingerprint: one key per RENDERED row — the invoice id plus that record's
   // own `updated_at`, so an approval, rejection, correction or re-date always moves it.
   // Pushed in lockstep with `rows` (an excluded or undecryptable record adds neither),
   // and hashed per category into a fingerprint: an id/amount-free value that proves a
   // rebuild would produce byte-for-byte the register the owner already has.
   const rowSourceKeys: string[] = []
+  const reviewSourceKeys: string[] = []
   let excludedWrongMonth = 0
-  for (const rec of (records ?? []) as Array<{ invoice_id: string; encrypted_payload: unknown; updated_at?: string | null }>) {
+  for (const rec of (records ?? []) as Array<{ invoice_id: string; encrypted_payload: unknown; review_status: string; confidence_source?: string | null; updated_at?: string | null }>) {
     try {
       const plain = decryptExtractedPayload(byteaToBuffer(rec.encrypted_payload), masterKeyHex)
       const row = JSON.parse(plain) as LedgerRow & { _classification?: { accountingCategory?: unknown; itcEligibility?: unknown } }
-      // §register-scope: validate the invoice's OWN decrypted date against the scope
-      // month before it can render. The stored, decrypted date is the authority — a
-      // row whose canonical invoice_date falls in a different month is EXCLUDED, so a
-      // mis-tagged batch_id or stale invoice_month can never file it into the wrong
-      // register. When the scope is unresolvable (legacy batch, no period_start) we
-      // cannot validate, so every approved row renders as before — never drop data
-      // over a missing anchor.
+      // Validate the invoice's OWN decrypted date against the scope month before it
+      // can render on either sheet. A mis-tagged batch can never file a row into the
+      // wrong accounting period.
       const rowMonth = monthToken(typeof row.invoice_date === 'string' ? row.invoice_date : null)
       if (scopeMonth && rowMonth !== scopeMonth) {
         excludedWrongMonth += 1
@@ -425,8 +428,19 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
         })
         continue
       }
-      rows.push(row)
-      rowSourceKeys.push(`${rec.invoice_id}\u0000${rec.updated_at ?? ''}`)
+      const sourceKey = `${rec.invoice_id}\u0000${rec.updated_at ?? ''}`
+      if (rec.review_status === 'approved') {
+        rows.push(row)
+        rowSourceKeys.push(sourceKey)
+      } else if (rec.review_status === 'needs_review') {
+        const rawReasons = (row as { _reviewReasons?: unknown })._reviewReasons
+        reviewRows.push({
+          row: row as LedgerRow & { _reviewReasons?: unknown; _classification?: { accountingCategory?: unknown; itcEligibility?: unknown } },
+          reasons: Array.isArray(rawReasons) ? rawReasons.filter((v): v is string => typeof v === 'string') : ['review-reason-unavailable'],
+          confidenceSource: typeof rec.confidence_source === 'string' ? rec.confidence_source : null,
+        })
+        reviewSourceKeys.push(sourceKey)
+      }
     } catch (e) {
       // A corrupt stored payload is unexpected, but never emit a partial/garbage
       // workbook: skip that one row and record it. The batch still ships cleanly.
@@ -441,15 +455,15 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
     })
   }
 
-  if (rows.length === 0) {
-    logger.info('[Register] no approved rows to render; completing as no-op', { batchId, jobId: job.id, needsReview: flagged ?? 0 })
+  if (rows.length === 0 && reviewRows.length === 0) {
+    logger.info('[Register] no extracted rows to render; completing as no-op', { batchId, jobId: job.id, needsReview: flagged ?? 0 })
     // Nothing approved to render: retire the prior workbook so a stale register
     // (from before these rows lost approval / moved period) is not still served.
     await retireLiveWorkbooks(db, workspaceId, batchId, assertLease)
-    return // a "no approved rows" batch is a successful no-op, not a failure
+    return // a batch with no extracted payloads is a successful no-op, not a failure
   }
 
-  logger.info('[Register] workbook generation started', { batchId, jobId: job.id, rowCount: rows.length })
+  logger.info('[Register] workbook generation started', { batchId, jobId: job.id, readyRows: rows.length, reviewRows: reviewRows.length })
   // Load the workspace's configured Tally ledger mappings (scoped strictly to
   // this workspace_id — one tenant's ledger names can never reach another). A
   // read failure (e.g. the mapping table not yet provisioned) is treated as "no
@@ -534,6 +548,25 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
       importRows,
     })
   }
+  // Review-only values are carried to a separate worksheet and are NEVER converted
+  // into Tally import rows. Their original extracted values and machine reasons remain
+  // visible so an accountant can correct them without blocking validated invoices.
+  const reviewInvoices: RegisterReviewInvoiceInput[] = reviewRows.map(({ row, reasons, confidenceSource }) => ({
+    invoice_date: row.invoice_date || null,
+    invoice_number: row.invoice_number || null,
+    vendor_name: row.vendor_name || null,
+    supplier_gstin: row.supplier_gstin || null,
+    taxable_value: row.taxable_value,
+    cgst_amount: row.cgst_amount,
+    sgst_amount: row.sgst_amount,
+    igst_amount: row.igst_amount,
+    total_amount: row.total_amount,
+    confidence_source: confidenceSource,
+    review_reasons: reasons,
+    accountingCategory: typeof row._classification?.accountingCategory === 'string'
+      ? row._classification.accountingCategory : null,
+  }))
+
   // §separate-files-per-category: a monthly register is emitted as ONE FILE PER
   // accounting category. Bucket the fully-resolved invoices by the SAME category
   // normalization the renderer uses (a batch is already one (client, calendar
@@ -541,6 +574,7 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   // deterministic order. The queue's one-live-register-job-per-batch invariant is
   // the scope lock, so two generations of the same month never overlap.
   const byCategory = new Map<string, RegisterInvoiceInput[]>()
+  const reviewByCategory = new Map<string, RegisterReviewInvoiceInput[]>()
   const sourceKeysByCategory = new Map<string, string[]>()
   for (let i = 0; i < invoices.length; i++) {
     const inv = invoices[i]
@@ -551,9 +585,18 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
     const key = rowSourceKeys[i] ?? ''
     if (keys) keys.push(key); else sourceKeysByCategory.set(cat, [key])
   }
-  const presentCategories = REGISTER_CATEGORY_ORDER.filter((c) => byCategory.has(c))
-  const bucketedCount = presentCategories.reduce((n, c) => n + (byCategory.get(c)?.length ?? 0), 0)
-  if (bucketedCount !== invoices.length) {
+  for (let i = 0; i < reviewInvoices.length; i++) {
+    const inv = reviewInvoices[i]
+    const cat = normalizeRegisterCategory(inv.accountingCategory)
+    const bucket = reviewByCategory.get(cat)
+    if (bucket) bucket.push(inv); else reviewByCategory.set(cat, [inv])
+    const key = reviewSourceKeys[i] ?? ''
+    const keys = sourceKeysByCategory.get(cat)
+    if (keys) keys.push(key); else sourceKeysByCategory.set(cat, [key])
+  }
+  const presentCategories = REGISTER_CATEGORY_ORDER.filter((c) => byCategory.has(c) || reviewByCategory.has(c))
+  const bucketedCount = presentCategories.reduce((n, c) => n + (byCategory.get(c)?.length ?? 0) + (reviewByCategory.get(c)?.length ?? 0), 0)
+  if (bucketedCount !== invoices.length + reviewInvoices.length) {
     // Fail CLOSED before touching storage: a normalization drift that let any
     // invoice fall outside the buckets must never silently drop it from a register.
     throw new Error(`REGISTER_BUCKET_ERROR: ${invoices.length - bucketedCount} invoice(s) fell outside the category buckets`)
@@ -573,14 +616,15 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   for (const category of presentCategories) {
     const fingerprint = fingerprintSourceKeys(sourceKeysByCategory.get(category) ?? [])
     const live = liveFingerprints.get(category)
+    const categoryRowCount = (byCategory.get(category)?.length ?? 0) + (reviewByCategory.get(category)?.length ?? 0)
     const unchanged = !!live
       && live.hash === fingerprint
-      && live.rowCount === (byCategory.get(category)?.length ?? -1)
+      && live.rowCount === categoryRowCount
     if (unchanged) retainedCategories.push(category); else changedCategories.push(category)
   }
   if (changedCategories.length === 0) {
-    logger.info('[Register] live register already matches the approved source; nothing re-published', {
-      batchId, jobId: job.id, categories: retainedCategories.length, rowCount: rows.length,
+    logger.info('[Register] live register already matches the extracted source; nothing re-published', {
+      batchId, jobId: job.id, categories: retainedCategories.length, rowCount: rows.length + reviewRows.length,
     })
     // No new version, no new owed delivery, no duplicate file — and NO retire: the
     // register the owner can already download stays live and untouched.
@@ -594,7 +638,7 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   const exportsBucket = bucketFor('exports')
   logger.info('[Register] ledger mapping resolved', {
     batchId, jobId: job.id, mapped, mappingRequired, unresolvedRate,
-    categories: changedCategories.length,
+    categories: changedCategories.length, readyRows: rows.length, reviewRows: reviewRows.length,
   })
 
   // PHASE 1 — build + validate + encrypt + upload EVERY category file before any
@@ -608,15 +652,17 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   const pending: PendingPublish[] = []
   for (const category of changedCategories) {
     const bucket = byCategory.get(category) ?? []
+    const reviewBucket = reviewByCategory.get(category) ?? []
     const sheetName = registerSheetNameForCategory(category)
     const catImportCount = bucket.reduce((n, inv) => n + inv.importRows.length, 0)
-    const buffer = await buildCategoryWorkbook(category, bucket)
+    const buffer = await buildCategoryWorkbook(category, bucket, reviewBucket)
     await assertLease()
     await validateCategoryWorkbook(buffer, {
       registerSheetName: sheetName,
       invoiceCount: bucket.length,
       taxBreakdownRowCount: expectedTaxBreakdownRowCount(bucket),
       importRowCount: catImportCount,
+      reviewInvoiceCount: reviewBucket.length,
     })
     const checksumHex = createHash('sha256').update(buffer).digest('hex')
     const exportPath = deriveWorkbookKey(batchId, pathKeyHex, categoryFileToken(sheetName))
@@ -644,13 +690,13 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
       throw new Error('WORKBOOK_OBJECT_VERIFY_ERROR: uploaded object not present after write; requeue to re-upload')
     }
     pending.push({
-      category, sheetName, rowCount: bucket.length,
+      category, sheetName, rowCount: bucket.length + reviewBucket.length,
       fingerprint: fingerprintSourceKeys(sourceKeysByCategory.get(category) ?? []),
       exportPath, sizeBytes: enc.sizeBytes, keyVersion: enc.keyVersion, checksumHex,
     })
   }
   logger.info('[Register] category workbooks built & stored', {
-    batchId, jobId: job.id, files: pending.length, rowCount: rows.length,
+    batchId, jobId: job.id, files: pending.length, rowCount: rows.length + reviewRows.length,
   })
 
   // PHASE 2 — concurrency re-check: refuse to publish if the approved source set
@@ -664,7 +710,7 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   {
     const { data: curRecs, error: curErr } = await db
       .from('extracted_records').select('invoice_id,updated_at')
-      .eq('workspace_id', workspaceId).eq('review_status', 'approved').in('invoice_id', invoiceIds)
+      .eq('workspace_id', workspaceId).in('review_status', ['approved', 'needs_review']).in('invoice_id', invoiceIds)
     if (curErr) {
       logger.warn('[Register] source-revision re-check unavailable; publishing last known-good build', {
         batchId, jobId: job.id, code: curErr.code ?? 'unknown',
