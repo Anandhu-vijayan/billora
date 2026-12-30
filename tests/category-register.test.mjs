@@ -66,6 +66,47 @@ const countsFor = (list) => ({
   importRowCount: list.reduce((n, i) => n + i.importRows.length, 0),
 })
 
+const reviewInv = (n, category = 'purchase') => ({
+  invoice_date: '2026-09-05', invoice_number: `INV-REVIEW-${n}`,
+  vendor_name: `Review Vendor ${n}`, supplier_gstin: '27AAPFU0939F1ZV',
+  taxable_value: 1000, cgst_amount: 90, sgst_amount: 90, igst_amount: 0,
+  total_amount: 1180, confidence_source: 'ai',
+  review_reasons: ['gstin-checksum-failed', 'low-confidence'],
+  accountingCategory: category,
+})
+
+// --------------------------------------------------------------------------
+test('review-export: uncertain invoices appear only on Needs Review, never Tally Import', async () => {
+  const ready = [inv(1, 'purchase')]
+  const review = [reviewInv(2)]
+  const buf = await gen.buildCategoryWorkbook('purchase', ready, review)
+  await gen.validateCategoryWorkbook(buf, {
+    registerSheetName: 'Purchase Register', invoiceCount: 1,
+    taxBreakdownRowCount: gen.expectedTaxBreakdownRowCount(ready),
+    importRowCount: ready.reduce((n, i) => n + i.importRows.length, 0),
+    reviewInvoiceCount: 1,
+  })
+  const wb = await loadWorkbook(buf)
+  assert.equal(wb.getWorksheet('Purchase Register').rowCount, 2, 'only the validated invoice enters the ready register')
+  assert.equal(wb.getWorksheet('Purchase Import').rowCount, 2, 'only the validated invoice enters Tally Import')
+  assert.equal(wb.getWorksheet('Needs Review').rowCount, 2, 'the uncertain invoice is visible on its own sheet')
+  assert.equal(String(wb.getWorksheet('Needs Review').getRow(2).getCell(2).text), 'INV-REVIEW-2')
+  assert.match(String(wb.getWorksheet('Needs Review').getRow(2).getCell(11).text), /gstin-checksum-failed/)
+})
+
+test('review-export: a review-only batch still produces a workbook', async () => {
+  const review = [reviewInv(3)]
+  const buf = await gen.buildCategoryWorkbook('purchase', [], review)
+  await gen.validateCategoryWorkbook(buf, {
+    registerSheetName: 'Purchase Register', invoiceCount: 0,
+    taxBreakdownRowCount: 0, importRowCount: 0, reviewInvoiceCount: 1,
+  })
+  const wb = await loadWorkbook(buf)
+  assert.equal(wb.getWorksheet('Purchase Register').rowCount, 1)
+  assert.equal(wb.getWorksheet('Purchase Import').rowCount, 1, 'no unverified values are imported')
+  assert.equal(wb.getWorksheet('Needs Review').rowCount, 2)
+})
+
 // the invoice_number (column 2) of every data row on one register sheet
 const sheetInvoiceNumbers = (ws) => {
   if (!ws) return null
