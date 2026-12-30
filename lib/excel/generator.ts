@@ -613,12 +613,9 @@ function renderNeedsReviewSheet(
 
 /**
  * §separate-files-per-category: build ONE register workbook for a SINGLE
- * accounting category. It carries exactly three sheets — the category's register
- * (named by `registerSheetNameForCategory`), the Tax Breakdown and the 12-column
- * Purchase Import — each filtered to that category's invoices, so the sheets can
- * never disagree and a purchase-only file is byte-identical to the historical
- * single-sheet register. Amounts/mappings are never re-derived here (fully
- * resolved values in), and no summary row is ever added.
+ * accounting category. It carries the category's register, Tax Breakdown,
+ * 12-column Purchase Import and a separate Needs Review sheet. Review-only values
+ * never enter the import sheet. Amounts/mappings are never re-derived here.
  */
 export async function buildCategoryWorkbook(
   category: string | null | undefined,
@@ -721,8 +718,8 @@ export interface CategoryWorkbookCounts extends RegisterWorkbookCounts {
 
 /**
  * Reopen a per-category register and fail CLOSED unless it carries the category's
- * register sheet, the intact Tax Breakdown + 12-column Purchase Import, and the
- * precise row counts (no phantom summary, no dropped invoice/slice). A purchase
+ * register sheet, Tax Breakdown, 12-column Purchase Import and Needs Review sheet,
+ * with precise row counts (no phantom summary, no dropped invoice/slice/review row). A purchase
  * file uses the same sheet name/contract as the historical register, so the
  * delivery + integrity guarantees hold per file with no special-casing. Never logs
  * any row value — only the structural failure reason.
