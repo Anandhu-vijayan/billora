@@ -599,7 +599,7 @@ export async function buildRegister(ctx: JobContext): Promise<void> {
   if (bucketedCount !== invoices.length + reviewInvoices.length) {
     // Fail CLOSED before touching storage: a normalization drift that let any
     // invoice fall outside the buckets must never silently drop it from a register.
-    throw new Error(`REGISTER_BUCKET_ERROR: ${invoices.length - bucketedCount} invoice(s) fell outside the category buckets`)
+    throw new Error(`REGISTER_BUCKET_ERROR: ${invoices.length + reviewInvoices.length - bucketedCount} invoice(s) fell outside the category buckets`)
   }
   // §no-op-when-unchanged: a category whose exact-content fingerprint matches the LIVE
   // workbook is not new information. Re-publishing it used to mint a fresh version, a
