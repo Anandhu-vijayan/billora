@@ -334,6 +334,8 @@ export interface RegisterReviewInvoiceInput {
   total_amount: number | null;
   confidence_source: string | null;
   review_reasons: string[];
+  /** Internal category key used to place the review row in the matching file. */
+  accountingCategory?: string | null;
 }
 
 /** Format a rate for a stable column label: 18 -> "18", 2.5 -> "2.5". */
