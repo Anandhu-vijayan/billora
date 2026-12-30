@@ -53,7 +53,7 @@ test('§6-wire: the CORE workbook insert never names a provenance column', () =>
 
 test('§6-wire: the source fingerprint is captured over already-fetched rows', () => {
   const src = handlerSrc()
-  assert.match(src, /\.select\('invoice_id,encrypted_payload,review_status,updated_at'\)/, 'reads updated_at for the revision')
+  assert.match(src, /\.select\('invoice_id,encrypted_payload,review_status,confidence_source,updated_at'\)/, 'reads updated_at for the revision')
   // §content-fingerprint — intentional re-pin of the old whole-set `membershipHashHex`.
   // The membership value a workbook stores is now the fingerprint of the rows THAT file
   // renders (per accounting category), because that is the only comparison which can
@@ -73,7 +73,7 @@ test('§6-wire: publish re-checks the source and refuses a mid-build change', ()
   // The per-category refactor renamed the publish block to an explicit PHASE 3:
   // insert-then-retire, so the marker here is the publish, not a loose comment.
   const publishIdx = src.indexOf('// PHASE 3 \u2014 publish')
-  assert.ok(recheckIdx > 0, 'the approved source set is re-read before publish')
+  assert.ok(recheckIdx > 0, 'the ready + review source set is re-read before publish')
   assert.ok(publishIdx > 0 && recheckIdx < publishIdx, 'the re-check happens BEFORE the publish insert/version/retire')
   // a genuine change is a NORMAL throw (requeue + rebuild), never a silent stale publish
   assert.match(src, /if \(curRevision !== sourceRevision\)[\s\S]*?throw new Error\('REGISTER_SOURCE_CHANGED/)
@@ -100,7 +100,7 @@ test('§6-wire: the guard relies on base-schema columns only (active pre-migrati
   const src = handlerSrc()
   // re-check queries extracted_records.updated_at — a column present in the initial
   // schema — so concurrency safety is live even before the additive migration runs.
-  assert.match(src, /from\('extracted_records'\)\.select\('invoice_id,updated_at'\)[\s\S]*?\.eq\('review_status', 'approved'\)/)
+  assert.match(src, /from\('extracted_records'\)\.select\('invoice_id,updated_at'\)[\s\S]*?\.in\('review_status', \['approved', 'needs_review'\]\)/)
 })
 
 test('§fingerprint: an unchanged register is never re-published, re-owed or re-sent', () => {
