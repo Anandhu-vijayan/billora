@@ -319,6 +319,23 @@ export interface RegisterInvoiceInput {
   importRows: TallyImportRowInput[];
 }
 
+
+
+/** One unapproved extraction shown for accountant review only; never enters Tally Import. */
+export interface RegisterReviewInvoiceInput {
+  invoice_date: string | null;
+  invoice_number: string | null;
+  vendor_name: string | null;
+  supplier_gstin: string | null;
+  taxable_value: number | null;
+  cgst_amount: number | null;
+  sgst_amount: number | null;
+  igst_amount: number | null;
+  total_amount: number | null;
+  confidence_source: string | null;
+  review_reasons: string[];
+}
+
 /** Format a rate for a stable column label: 18 -> "18", 2.5 -> "2.5". */
 function rateLabel(rate: number): string {
   return String(Number(rate.toFixed(2)))
@@ -550,6 +567,48 @@ function renderTaxBreakdownSheet(
   return bd;
 }
 
+
+
+const NEEDS_REVIEW_SHEET_NAME = 'Needs Review';
+const NEEDS_REVIEW_HEADERS = [
+  'Invoice Date', 'Invoice No', 'Supplier Name', 'Supplier GSTIN', 'Taxable Value',
+  'CGST', 'SGST', 'IGST', 'Invoice Total', 'Extraction Source', 'Review Reasons',
+] as const;
+
+/** Review-only records are deliberately isolated from the Tally import sheet. */
+function renderNeedsReviewSheet(
+  workbook: ExcelJS.Workbook,
+  invoices: readonly RegisterReviewInvoiceInput[],
+  coreFont: { name: string },
+): ExcelJS.Worksheet {
+  const ws = workbook.addWorksheet(NEEDS_REVIEW_SHEET_NAME);
+  ws.views = [{ showGridLines: true, state: 'frozen', ySplit: 1 }];
+  ws.columns = NEEDS_REVIEW_HEADERS.map((header, i) => ({
+    header, key: `review_${i}`, width: [14, 20, 30, 20, 16, 13, 13, 13, 16, 18, 54][i],
+  }));
+  ws.getRow(1).eachCell((cell) => {
+    cell.font = { ...coreFont, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF9C6500' } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+  });
+  for (const inv of invoices) {
+    const row = ws.addRow([]);
+    writeDateCell(row.getCell(1), inv.invoice_date);
+    writeTextCell(row.getCell(2), inv.invoice_number);
+    writeTextCell(row.getCell(3), inv.vendor_name);
+    writeTextCell(row.getCell(4), inv.supplier_gstin);
+    writeNumberCell(row.getCell(5), inv.taxable_value, MONEY_FMT);
+    writeNumberCell(row.getCell(6), inv.cgst_amount, MONEY_FMT);
+    writeNumberCell(row.getCell(7), inv.sgst_amount, MONEY_FMT);
+    writeNumberCell(row.getCell(8), inv.igst_amount, MONEY_FMT);
+    writeNumberCell(row.getCell(9), inv.total_amount, MONEY_FMT);
+    writeTextCell(row.getCell(10), inv.confidence_source);
+    writeTextCell(row.getCell(11), inv.review_reasons.join(' | '));
+  }
+  if (invoices.length > 0) ws.autoFilter = { from: 'A1', to: 'K1' };
+  return ws;
+}
+
 /**
  * §separate-files-per-category: build ONE register workbook for a SINGLE
  * accounting category. It carries exactly three sheets — the category's register
@@ -562,6 +621,7 @@ function renderTaxBreakdownSheet(
 export async function buildCategoryWorkbook(
   category: string | null | undefined,
   invoices: readonly RegisterInvoiceInput[],
+  reviewInvoices: readonly RegisterReviewInvoiceInput[] = [],
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const coreFont = { name: 'Segoe UI' };
@@ -572,6 +632,7 @@ export async function buildCategoryWorkbook(
   renderRegisterSheet(workbook, registerSheetNameForCategory(category), invoices, rates, nilColumn, coreFont);
   renderTaxBreakdownSheet(workbook, invoices, coreFont);
   writePurchaseImportSheet(workbook, invoices.flatMap((inv) => inv.importRows));
+  renderNeedsReviewSheet(workbook, reviewInvoices, coreFont);
   const buf = await workbook.xlsx.writeBuffer();
   return Buffer.from(buf as unknown as ArrayBuffer);
 }
@@ -652,6 +713,8 @@ export async function validateRegisterWorkbook(buf: Buffer, counts: RegisterWork
 export interface CategoryWorkbookCounts extends RegisterWorkbookCounts {
   /** The exact register sheet name this file must carry (matches the category). */
   registerSheetName: string;
+  /** Review-only rows are counted separately and never enter Purchase Import. */
+  reviewInvoiceCount?: number;
 }
 
 /**
@@ -675,9 +738,14 @@ export async function validateCategoryWorkbook(buf: Buffer, counts: CategoryWork
   const reg = check.getWorksheet(counts.registerSheetName);
   const bd = check.getWorksheet(TAX_BREAKDOWN_SHEET_NAME);
   const imp = check.getWorksheet(TALLY_SHEET_NAME);
+  const review = check.getWorksheet(NEEDS_REVIEW_SHEET_NAME);
   if (!reg) throw new Error(`WORKBOOK_INVALID: "${counts.registerSheetName}" worksheet is missing`);
   if (!bd) throw new Error('WORKBOOK_INVALID: "Tax Breakdown" worksheet is missing');
   if (!imp) throw new Error('WORKBOOK_INVALID: "Purchase Import" worksheet is missing');
+  if (!review) throw new Error('WORKBOOK_INVALID: "Needs Review" worksheet is missing');
+  if (review.rowCount !== (counts.reviewInvoiceCount ?? 0) + 1) {
+    throw new Error(`WORKBOOK_INVALID: Needs Review expected ${counts.reviewInvoiceCount ?? 0} row(s), found ${review.rowCount - 1}`);
+  }
   if (String(reg.getRow(1).getCell(1).text).trim() !== 'Invoice Date') {
     throw new Error(`WORKBOOK_INVALID: "${counts.registerSheetName}" header row did not render`);
   }
