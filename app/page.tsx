@@ -31,7 +31,7 @@ export default function Home() {
             <p className="mt-3 text-sm leading-6 text-black/60">Group invoices by client and period for downstream reporting.</p>
           </div>
         </div>
-        <p className="mt-8 text-sm text-black/50">Workspace access is not enabled yet.</p>
+        <div className="mt-8 flex flex-wrap items-center gap-4"><Link href="/login" className="rounded-md bg-emerald-800 px-5 py-3 text-sm font-semibold text-white">Sign in to your workspace</Link><span className="text-xs text-black/50">Secure email magic-link sign-in</span></div>
       </section>
       <footer className="border-t border-black/10 px-6 py-5 text-xs text-black/50 sm:px-10">
         Billora · Secure invoice operations
